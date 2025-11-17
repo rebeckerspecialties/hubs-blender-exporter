@@ -1,37 +1,5 @@
 import bpy
-
-import nodeitems_utils
-from nodeitems_utils import NodeCategory, NodeItem
-from bpy.types import Node
-
-
-class MozCategory(NodeCategory):
-    @classmethod
-    def poll(cls, context):
-        return context.space_data.tree_type == 'ShaderNodeTree'
-
-
-node_categories = [
-    MozCategory("MOZ_NODES", "Hubs", items=[
-        NodeItem("moz_lightmap.node")
-    ]),
-]
-
-
-def add_node_menu_blender4(self, context):
-    self.layout.menu("NODE_MT_moz_nodes")
-
-
-class NODE_MT_moz_nodes(bpy.types.Menu):
-    """Add node menu for Blender 4.x"""
-    bl_label = "Hubs"
-    bl_idname = "NODE_MT_moz_nodes"
-
-    def draw(self, context):
-        layout = self.layout
-        op = layout.operator("node.add_node", text="MOZ_lightmap settings")
-        op.type = "moz_lightmap.node"
-        op.use_transform = True
+from bpy.types import Node, Menu
 
 
 class MozLightmapNode(Node):
@@ -62,37 +30,33 @@ class MozLightmapNode(Node):
         return "MOZ_lightmap"
 
 
-def register_blender_4():
-    bpy.utils.register_class(NODE_MT_moz_nodes)
-    bpy.types.NODE_MT_shader_node_add_all.append(add_node_menu_blender4)
-    bpy.utils.register_class(MozLightmapNode)
+class NODE_MT_category_hubs(Menu):
+    bl_idname = "NODE_MT_category_hubs"
+    bl_label = "Hubs"
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator("node.add_node", text="MOZ_lightmap").type = 'moz_lightmap.node'
+
+    @classmethod
+    def poll(cls, context):
+        return (hasattr(context, 'space_data') and
+                context.space_data.tree_type == 'ShaderNodeTree')
 
 
-def unregister_blender_4():
-    bpy.types.NODE_MT_shader_node_add_all.remove(add_node_menu_blender4)
-    bpy.utils.unregister_class(NODE_MT_moz_nodes)
-    bpy.utils.unregister_class(MozLightmapNode)
-
-
-def register_blender_3():
-    bpy.utils.register_class(MozLightmapNode)
-    nodeitems_utils.register_node_categories("MOZ_NODES", node_categories)
-
-
-def unregister_blender_3():
-    bpy.utils.unregister_class(MozLightmapNode)
-    nodeitems_utils.unregister_node_categories("MOZ_NODES")
+def draw_hubs_menu(self, context):
+    layout = self.layout
+    layout.separator()
+    layout.menu("NODE_MT_category_hubs")
 
 
 def register():
-    if bpy.app.version < (4, 0, 0):
-        register_blender_3()
-    else:
-        register_blender_4()
+    bpy.utils.register_class(MozLightmapNode)
+    bpy.utils.register_class(NODE_MT_category_hubs)
+    bpy.types.NODE_MT_shader_node_add_all.append(draw_hubs_menu)
 
 
 def unregister():
-    if bpy.app.version < (4, 0, 0):
-        unregister_blender_3()
-    else:
-        unregister_blender_4()
+    bpy.types.NODE_MT_shader_node_add_all.remove(draw_hubs_menu)
+    bpy.utils.unregister_class(NODE_MT_category_hubs)
+    bpy.utils.unregister_class(MozLightmapNode)

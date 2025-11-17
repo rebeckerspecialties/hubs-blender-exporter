@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - blender-4x-only
     paths-ignore: ["README.md", "LICENSE", ".gitignore", ".idea", ".vscode", ".github/ISSUE_TEMPLATE"]
   pull_request:
   workflow_dispatch:
@@ -57,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        version: ["3.5.0", "3.4.0", "3.3.1", "2.93.9"]
+        version: ["4.5.4", "4.3.0", "4.2.0", "4.0.0"]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5

@@ -1,80 +1,46 @@
-import bpy
 import os
-import re
-from ..nodes.lightmap import MozLightmapNode
+import bpy
+from io_scene_gltf2.blender.com import extras as gltf2_blender_extras
+# Blender 4.x imports - module structure changed
+from io_scene_gltf2.blender.exp import nodes as gltf2_blender_gather_nodes
+from io_scene_gltf2.blender.exp import joints as gltf2_blender_gather_joints
+from io_scene_gltf2.blender.exp.material import materials as gltf2_blender_gather_materials
+from io_scene_gltf2.blender.exp.material import texture_info as gltf2_blender_gather_texture_info
+from io_scene_gltf2.blender.exp.material import search_node_tree as gltf2_blender_search_node_tree
+from io_scene_gltf2.blender.exp.material import image as gltf2_blender_image
+from io_scene_gltf2.blender.exp.cache import cached
 from io_scene_gltf2.io.com import gltf2_io_extensions
 from io_scene_gltf2.io.com import gltf2_io
+from io_scene_gltf2.io.exp import binary_data as gltf2_io_binary_data
+from io_scene_gltf2.io.exp import image_data as gltf2_io_image_data
 from typing import Optional, Tuple, Union
-
-# Version-specific imports
-if bpy.app.version >= (4, 3, 0):
-    from io_scene_gltf2.blender.com import extras as gltf2_blender_extras
-    from io_scene_gltf2.blender.exp import joints as gltf2_blender_gather_joints
-    from io_scene_gltf2.blender.exp import nodes as gltf2_blender_gather_nodes
-    from io_scene_gltf2.blender.exp.cache import cached
-    from io_scene_gltf2.blender.exp.material import encode_image as gltf2_blender_image
-    from io_scene_gltf2.blender.exp.material import materials as gltf2_blender_gather_materials
-    from io_scene_gltf2.blender.exp.material import search_node_tree as gltf2_blender_search_node_tree
-    from io_scene_gltf2.blender.exp.material import texture_info as gltf2_blender_gather_texture_info
-    from io_scene_gltf2.blender.imp.image import BlenderImage
-    from io_scene_gltf2.io.exp import binary_data as gltf2_io_binary_data
-    from io_scene_gltf2.io.exp import image_data as gltf2_io_image_data
-elif bpy.app.version >= (4, 1, 0):
-    from io_scene_gltf2.blender.com import gltf2_blender_extras
-    # import the gather_nodes before the gather_joints to avoid a circular import specific to Blender 4.1
-    from io_scene_gltf2.blender.exp import (
-        gltf2_blender_gather_nodes,
-        gltf2_blender_gather_joints
-    )
-    from io_scene_gltf2.blender.exp.gltf2_blender_gather_cache import cached
-    from io_scene_gltf2.blender.exp.material import (
-        gltf2_blender_gather_materials,
-        gltf2_blender_search_node_tree,
-        gltf2_blender_gather_texture_info
-    )
-    from io_scene_gltf2.blender.exp.material.extensions import gltf2_blender_image
-    from io_scene_gltf2.blender.imp.gltf2_blender_image import BlenderImage
-    from io_scene_gltf2.io.exp import gltf2_io_binary_data
-    from io_scene_gltf2.io.exp import gltf2_io_image_data
-elif bpy.app.version >= (3, 6, 0):
-    from io_scene_gltf2.blender.com import gltf2_blender_extras
-    from io_scene_gltf2.blender.exp import (
-        gltf2_blender_gather_joints,
-        gltf2_blender_gather_nodes
-    )
-    from io_scene_gltf2.blender.exp.gltf2_blender_gather_cache import cached
-    from io_scene_gltf2.blender.exp.material import (
-        gltf2_blender_gather_materials,
-        gltf2_blender_gather_texture_info
-    )
-    from io_scene_gltf2.blender.exp.material.extensions import gltf2_blender_image
-    from io_scene_gltf2.blender.imp.gltf2_blender_image import BlenderImage
-    from io_scene_gltf2.io.exp import gltf2_io_binary_data
-    from io_scene_gltf2.io.exp import gltf2_io_image_data
-else:
-    from io_scene_gltf2.blender.com import gltf2_blender_extras
-    from io_scene_gltf2.blender.exp import (
-        gltf2_blender_export_keys,
-        gltf2_blender_image,
-        gltf2_blender_gather_materials,
-        gltf2_blender_gather_joints,
-        gltf2_blender_gather_nodes,
-        gltf2_blender_gather_texture_info
-    )
-    from io_scene_gltf2.blender.exp.gltf2_blender_gather_cache import cached
-    from io_scene_gltf2.blender.imp.gltf2_blender_image import BlenderImage
-    from io_scene_gltf2.io.exp import gltf2_io_binary_data
-    from io_scene_gltf2.io.exp import gltf2_io_image_data
+from ..nodes.lightmap import MozLightmapNode
 
 
-HUBS_CONFIG = {
-    "gltfExtensionName": "MOZ_hubs_components",
-    "gltfExtensionVersion": 4,
-}
+# Blender 4.x helper function - replaces gltf2_blender_extras.__to_json_compatible
+def to_json_compatible(value):
+    """Make a value (usually a custom property) compatible with json"""
+    if isinstance(value, bpy.types.ID):
+        return value
+    elif isinstance(value, str):
+        return value
+    elif isinstance(value, (int, float)):
+        return value
+    elif isinstance(value, list):
+        value = list(value)
+        for index in range(len(value)):
+            value[index] = to_json_compatible(value[index])
+        return value
+    elif hasattr(value, "to_list"):
+        return value.to_list()
+    elif hasattr(value, "to_dict"):
+        value = value.to_dict()
+        if gltf2_blender_extras.is_json_convertible(value):
+            return value
+    return None
 
-imported_textures = {}
 
-# gather_texture/image with HDR support via MOZ_texture_rgbe
+# gather_texture/image with HDR support via MOZ_texture_rgbe and OPEN_EXR support via MOZ_texture_exr
 
 
 class HubsImageData(gltf2_io_image_data.ImageData):
@@ -82,30 +48,42 @@ class HubsImageData(gltf2_io_image_data.ImageData):
     def file_extension(self):
         if self._mime_type == "image/vnd.radiance":
             return ".hdr"
+        if self._mime_type == "image/x-exr":
+            return ".exr"
         return super().file_extension
 
 
 class HubsExportImage(gltf2_blender_image.ExportImage):
+    def __init__(self):
+        super().__init__()
+        self._hubs_original_image = None
+
     @staticmethod
     def from_blender_image(image: bpy.types.Image):
         export_image = HubsExportImage()
+        export_image._hubs_original_image = image
         for chan in range(image.channels):
             export_image.fill_image(image, dst_chan=chan, src_chan=chan)
         return export_image
 
     def encode(self, mime_type: Optional[str], export_settings) -> Union[Tuple[bytes, bool], bytes]:
-        if mime_type == "image/vnd.radiance":
-            if bpy.app.version < (4, 1, 0):
-                return self.encode_from_image_hdr(self.blender_image())
-            else:
-                return self.encode_from_image_hdr(self.blender_image(export_settings))
-        if bpy.app.version < (3, 5, 0):
-            return super().encode(mime_type)
-        else:
-            return super().encode(mime_type, export_settings)
+        blender_img = self.blender_image(export_settings)
 
-    # TODO this should allow conversion from other HDR formats (namely EXR),
-    # in memory images, and combining separate channels like SDR images
+        # If blender_image() returns None (not on happy path), use our stored original
+        if not blender_img and self._hubs_original_image:
+            blender_img = self._hubs_original_image
+
+        if mime_type == "image/vnd.radiance":
+            if blender_img:
+                return self.encode_from_image_hdr(blender_img)
+        elif mime_type == "image/x-exr":
+            if blender_img:
+                return self.encode_from_image_exr(blender_img)
+
+        # Blender 4.x uses the new API with export_settings
+        return super().encode(mime_type, export_settings)
+
+    # TODO this should allow in memory images, and combining separate channels like SDR images
     def encode_from_image_hdr(self, image: bpy.types.Image) -> Union[Tuple[bytes, bool], bytes]:
         if image.file_format == "HDR" and image.source == 'FILE' and not image.is_dirty:
             if image.packed_file is not None:
@@ -119,18 +97,41 @@ class HubsExportImage(gltf2_blender_image.ExportImage):
         raise Exception(
             "HDR images must be saved as a .hdr file before exporting")
 
+    # TODO this should allow in memory images, and combining separate channels like SDR images
+    def encode_from_image_exr(self, image: bpy.types.Image) -> bytes:
+        if image.file_format == "OPEN_EXR" and image.source == 'FILE' and not image.is_dirty:
+            if image.packed_file is not None:
+                return image.packed_file.data
+            else:
+                src_path = bpy.path.abspath(image.filepath_raw)
+                if os.path.isfile(src_path):
+                    with open(src_path, 'rb') as f:
+                        return f.read()
+
+        raise Exception("EXR images must be saved as a .exr file before exporting")
+
 
 @cached
 def gather_image(blender_image, export_settings):
     if not blender_image:
         return None
 
-    name, _extension = os.path.splitext(
-        os.path.basename(blender_image.filepath))
+    # For images with a filepath, use the basename
+    # For generated/baked images without filepath, use the image name
+    if blender_image.filepath:
+        name, _extension = os.path.splitext(
+            os.path.basename(blender_image.filepath))
+    else:
+        # Use the image name for generated images (e.g., baked lightmaps)
+        name = blender_image.name
 
-    if export_settings["gltf_image_format"] == "AUTO":
+    # Get image format with default fallback for compatibility
+    image_format = export_settings.get("gltf_image_format", "AUTO")
+    if image_format == "AUTO":
         if blender_image.file_format == "HDR":
             mime_type = "image/vnd.radiance"
+        elif blender_image.file_format == "OPEN_EXR":
+            mime_type = "image/x-exr"
         else:
             mime_type = "image/png"
     else:
@@ -138,11 +139,20 @@ def gather_image(blender_image, export_settings):
 
     data = HubsExportImage.from_blender_image(blender_image).encode(mime_type, export_settings)
 
-    if type(data) is tuple:
+    if type(data) == tuple:
         data = data[0]
 
-    if export_settings['gltf_format'] == 'GLTF_SEPARATE':
-        uri = HubsImageData(data=data, mime_type=mime_type, name=name)
+    # If encoding failed or returned empty data, return None
+    if data is None or (isinstance(data, bytes) and len(data) == 0):
+        return None
+
+    # Get format with default fallback for compatibility
+    gltf_format = export_settings.get('gltf_format', 'GLTF_SEPARATE')
+    if gltf_format == 'GLTF_SEPARATE':
+        image_data = HubsImageData(data=data, mime_type=mime_type, name=name)
+        # Set the URI to the filename that will be used
+        image_data.uri = name + image_data.file_extension
+        uri = image_data
         buffer_view = None
     else:
         uri = None
@@ -171,9 +181,18 @@ def gather_texture(blender_image, export_settings):
 
     texture_extensions = {}
     is_hdr = blender_image and blender_image.file_format == "HDR"
-
     if is_hdr:
         ext_name = "MOZ_texture_rgbe"
+        texture_extensions[ext_name] = gltf2_io_extensions.Extension(
+            name=ext_name,
+            extension={
+                "source": image
+            },
+            required=False
+        )
+    is_exr = blender_image and blender_image.file_format == "OPEN_EXR"
+    if is_exr:
+        ext_name = "MOZ_texture_exr"
         texture_extensions[ext_name] = gltf2_io_extensions.Extension(
             name=ext_name,
             extension={
@@ -189,7 +208,7 @@ def gather_texture(blender_image, export_settings):
         extras=None,
         name=None,
         sampler=None,
-        source=None if is_hdr else image
+        source=None if is_hdr or is_exr else image
     )
 
 
@@ -200,15 +219,19 @@ def gather_properties(export_settings, object, component):
         value[key] = gather_property(
             export_settings, object, component, key)
 
+    # For components with no properties, return a marker to ensure they appear in the export
+    # This is critical for components like nav-mesh where Hubs needs to see the component
+    # exists even though it has no configurable properties
     if value:
         return value
     else:
-        # Hubs expects this to just be an empty dictionary, but the glTF exporter strips them out with its __fix_json function in gltf2_blender_export.py
-        # Add one dummy component per __fix_json call so that we end up with an empty dictionary.
-        if bpy.app.version < (4, 2, 0):
-            return {"__empty_component_dummy": None}
-        else:
+        # Blender 4.2+ added an extra __fix_json call that strips out empty values
+        # Use nested dummy structure so one level survives the stripping
+        import bpy
+        if bpy.app.version >= (4, 2, 0):
             return {"__empty_component_dummy": {"__empty_component_dummy": None}}
+        else:
+            return {"__empty_component_dummy": None}
 
 
 def gather_property(export_settings, blender_object, target, property_name):
@@ -224,16 +247,16 @@ def gather_property(export_settings, blender_object, target, property_name):
             return gather_vec_property(export_settings, blender_object, target, property_name)
 
     elif (property_definition.bl_rna.identifier == 'PointerProperty'):
-        if type(property_value) is bpy.types.Object:
+        if type(property_value) == bpy.types.Object:
             return gather_node_property(export_settings, blender_object, target, property_name)
-        elif type(property_value) is bpy.types.Material:
+        elif type(property_value) == bpy.types.Material:
             return gather_material_property(export_settings, blender_object, target, property_name)
-        elif type(property_value) is bpy.types.Image:
+        elif type(property_value) == bpy.types.Image:
             return gather_image_property(export_settings, blender_object, target, property_name)
-        elif type(property_value) is bpy.types.Texture:
+        elif type(property_value) == bpy.types.Texture:
             return gather_texture_property(export_settings, blender_object, target, property_name)
 
-    return gltf2_blender_extras.__to_json_compatible(property_value)
+    return to_json_compatible(property_value)
 
 
 def gather_array_property(export_settings, blender_object, target, property_name):
@@ -252,22 +275,14 @@ def gather_node_property(export_settings, blender_object, target, property_name)
     blender_object = getattr(target, property_name)
 
     if blender_object:
-        if bpy.app.version < (3, 2, 0):
-            node = gltf2_blender_gather_nodes.gather_node(
-                blender_object,
-                blender_object.library.name if blender_object.library else None,
-                blender_object.users_scene[0],
-                None,
-                export_settings
-            )
-        else:
-            vtree = export_settings['vtree']
-            vnode = vtree.nodes[next((uuid for uuid in vtree.nodes if (
-                vtree.nodes[uuid].blender_object == blender_object)), None)]
-            node = vnode.node or gltf2_blender_gather_nodes.gather_node(
-                vnode,
-                export_settings
-            )
+        # Blender 4.x always uses vtree (introduced in 3.2.0)
+        vtree = export_settings['vtree']
+        vnode = vtree.nodes[next((uuid for uuid in vtree.nodes if (
+            vtree.nodes[uuid].blender_object == blender_object)), None)]
+        node = vnode.node or gltf2_blender_gather_nodes.gather_node(
+            vnode,
+            export_settings
+        )
 
         return {
             "__mhc_link_type": "node",
@@ -284,20 +299,14 @@ def gather_joint_property(export_settings, blender_object, target, property_name
     joint = blender_object.pose.bones[joint_name]
 
     if joint:
-        if bpy.app.version < (3, 2, 0):
-            node = gltf2_blender_gather_joints.gather_joint(
-                blender_object,
-                joint,
-                export_settings
-            )
-        else:
-            vtree = export_settings['vtree']
-            vnode = vtree.nodes[next((uuid for uuid in vtree.nodes if (
-                vtree.nodes[uuid].blender_bone == joint)), None)]
-            node = vnode.node or gltf2_blender_gather_joints.gather_joint_vnode(
-                vnode,
-                export_settings
-            )
+        # Blender 4.x always uses vtree (introduced in 3.2.0)
+        vtree = export_settings['vtree']
+        vnode = vtree.nodes[next((uuid for uuid in vtree.nodes if (
+            vtree.nodes[uuid].blender_bone == joint)), None)]
+        node = vnode.node or gltf2_blender_gather_joints.gather_joint_vnode(
+            vnode,
+            export_settings
+        )
 
         return {
             "__mhc_link_type": "node",
@@ -369,14 +378,6 @@ def gather_texture_property(export_settings, blender_object, target, property_na
         return None
 
 
-def srgb2lin(s):
-    if s <= 0.0404482362771082:
-        lin = s / 12.92
-    else:
-        lin = pow(((s + 0.055) / 1.055), 2.4)
-    return lin
-
-
 def lin2srgb(lin):
     if lin > 0.0031308:
         s = 1.055 * (pow(lin, (1.0 / 2.4))) - 0.055
@@ -389,7 +390,6 @@ def gather_color_property(export_settings, object, component, property_name, col
     c = list(getattr(component, property_name))
 
     # Blender stores colors in linear space for subtype COLOR and sRGB for COLOR_GAMMA
-    # Hubs expects colors in the glTF components to be in sRGB so we convert them here if needed.
     if color_type == "COLOR":
         c[0] = lin2srgb(c[0])
         c[1] = lin2srgb(c[1])
@@ -400,7 +400,6 @@ def gather_color_property(export_settings, object, component, property_name, col
     c[2] = max(0, min(int(c[2] * 256.0), 255))
 
     return "#{0:02x}{1:02x}{2:02x}".format(c[0], c[1], c[2], 255)
-
 
 # MOZ_lightmap extension data
 
@@ -416,14 +415,40 @@ def gather_lightmap_texture_info(blender_material, export_settings):
     texture_socket = lightmap_node.inputs.get("Lightmap")
     intensity = lightmap_node.intensity
 
-    # TODO this assumes a single image directly connected to the socket
+    # Check if the socket is connected
+    if not texture_socket or not texture_socket.is_linked:
+        return None
+
+    # Get the image from the connected texture node
     blender_image = texture_socket.links[0].from_node.image
     texture = gather_texture(blender_image, export_settings)
-    socket = lightmap_node.inputs.get("Lightmap") if bpy.app.version < (4, 1, 0) \
-        else gltf2_blender_search_node_tree.NodeSocket(texture_socket, blender_material)
+
+    if not texture:
+        return None
+
+    # Wrap the socket for Blender 4.x compatibility
+    socket = gltf2_blender_search_node_tree.NodeSocket(texture_socket, blender_material)
+
+    # Get texture transform and UV map info from the node tree
     tex_attributes = gltf2_blender_gather_texture_info.__gather_texture_transform_and_tex_coord(
         socket, export_settings)
-    tex_transform, tex_coord = tex_attributes[:2]
+    tex_transform, uvmap_info = tex_attributes[:2]
+
+    # In Blender 4.x, uvmap_info is a dict with 'type' and 'value' (UV map name)
+    # We need to convert this to a numeric index. Lightmaps typically use UV set 1.
+    # For now, default to 1 unless we can determine otherwise from the UV map name.
+    tex_coord = 1
+    if isinstance(uvmap_info, dict) and uvmap_info.get('value'):
+        # If the UV map name contains '0' or is 'UVMap', use index 0
+        # Otherwise use index 1 for lightmaps
+        uv_name = uvmap_info.get('value', '').lower()
+        if 'uvmap' in uv_name and '1' not in uv_name:
+            tex_coord = 0
+        # else keep tex_coord = 1 for lightmap
+    elif isinstance(uvmap_info, int):
+        # Older Blender versions may return int directly
+        tex_coord = uvmap_info
+
     texture_info = gltf2_io.TextureInfo(
         extensions=gltf2_blender_gather_texture_info.__gather_extensions(
             tex_transform, export_settings),
@@ -433,7 +458,7 @@ def gather_lightmap_texture_info(blender_material, export_settings):
     )
 
     if not texture_info:
-        return
+        return None
 
     return {
         "intensity": intensity,
@@ -442,96 +467,3 @@ def gather_lightmap_texture_info(blender_material, export_settings):
         "index": texture_info.index,
         "texCoord": texture_info.tex_coord
     }
-
-
-def import_image(gltf, gltf_texture):
-    texture_extensions = gltf_texture.extensions
-    if texture_extensions and texture_extensions.get('MOZ_texture_rgbe'):
-        source = gltf_texture.extensions['MOZ_texture_rgbe']['source']
-    else:
-        source = gltf_texture.source
-
-    BlenderImage.create(
-        gltf, source)
-    pyimg = gltf.data.images[source]
-    blender_image_name = pyimg.blender_image_name
-    blender_image = bpy.data.images[blender_image_name]
-    if pyimg.mime_type == "image/vnd.radiance":
-        if bpy.app.version < (4, 0, 0):
-            blender_image.colorspace_settings.name = "Linear"
-        else:
-            blender_image.colorspace_settings.name = "Linear Rec.709"
-
-    return blender_image_name, source
-
-
-def import_all_textures(gltf):
-    global imported_textures
-    imported_textures.clear()
-
-    if not gltf.data.textures:
-        return
-
-    for index, gltf_texture in enumerate(gltf.data.textures):
-        blender_image_name, source = import_image(gltf, gltf_texture)
-        imported_textures[index] = blender_image_name
-
-
-def import_component(component_name, blender_object):
-    from ..components.utils import add_component, has_component
-    from ..components.components_registry import get_component_by_name
-    component_class = get_component_by_name(component_name)
-    if component_class:
-        if not has_component(blender_object, component_name):
-            add_component(blender_object, component_name)
-
-    return getattr(blender_object, component_class.get_id())
-
-
-def set_color_from_hex(blender_component, property_name, hexcolor):
-    hexcolor = hexcolor.lstrip('#')
-    rgb_int = [int(hexcolor[i:i + 2], 16) for i in (0, 2, 4)]
-
-    for x, value in enumerate(rgb_int):
-        rgb_float = value / 255 if value > 0 else 0
-        if blender_component.bl_rna.properties[property_name].subtype == 'COLOR':
-            # Blender stores colors in linear space for subtype COLOR and sRGB for COLOR_GAMMA
-            # Colors in the glTF components are in sRGB so we convert them here if needed.
-            rgb_float = srgb2lin(rgb_float)
-        getattr(blender_component, property_name)[x] = rgb_float
-
-
-def assign_property(vnodes, blender_component, property_name, property_value):
-    if isinstance(property_value, dict):
-        if property_value.get('__mhc_link_type'):
-            if len(property_value) == 2:
-                if property_value['__mhc_link_type'] == "node":
-                    try:
-                        setattr(blender_component, property_name,
-                                vnodes[property_value['index']].blender_object)
-                    except AttributeError:
-                        # Assume that the target is a bone
-                        bone_vnode = vnodes[property_value['index']]
-                        armature_vnode = vnodes[bone_vnode.bone_arma]
-                        setattr(blender_component, property_name,
-                                armature_vnode.blender_object)
-                        setattr(blender_component, "bone",
-                                bone_vnode.blender_bone_name)
-                elif property_value['__mhc_link_type'] == "texture":
-                    global imported_textures
-                    blender_image_name = imported_textures[property_value['index']]
-                    blender_image = bpy.data.images[blender_image_name]
-                    setattr(blender_component, property_name, blender_image)
-
-        else:
-            blender_subcomponent = getattr(blender_component, property_name)
-            for x, subproperty_value in enumerate(property_value.values()):
-                blender_subcomponent[x] = subproperty_value
-
-    elif re.fullmatch("#[0-9a-fA-F]*", str(property_value)):
-        set_color_from_hex(blender_component, property_name, property_value)
-
-    else:
-        if not hasattr(blender_component, property_name):
-            return
-        setattr(blender_component, property_name, property_value)
