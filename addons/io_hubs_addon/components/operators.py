@@ -590,11 +590,7 @@ class OpenImage(Operator):
 
     @ classmethod
     def description(cls, context, properties):
-        description_text = "Load an external image "
-        if bpy.app.version < (3, 0, 0) and is_linked(context.host):
-            description_text += f"\nDisabled: {cls.disabled_message}"
-
-        return description_text
+        return "Load an external image"
 
     @ classmethod
     def poll(cls, context):

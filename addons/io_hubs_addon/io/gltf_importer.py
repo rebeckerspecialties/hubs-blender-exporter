@@ -330,10 +330,6 @@ class HubsImportProperties(bpy.types.PropertyGroup):
 
 def register():
     print("Register glTF Importer")
-    if bpy.app.version < (3, 1, 0):
-        BlenderNode.create_object = patched_BlenderNode_create_object
-        BlenderMaterial.create = patched_BlenderMaterial_create
-        BlenderScene.create = patched_BlenderScene_create
     bpy.utils.register_class(HubsImportProperties)
     bpy.types.Scene.HubsComponentsExtensionImportProperties = PointerProperty(
         type=HubsImportProperties)
@@ -341,9 +337,5 @@ def register():
 
 def unregister():
     print("Unregister glTF Importer")
-    if bpy.app.version < (3, 1, 0):
-        BlenderNode.create_object = orig_BlenderNode_create_object
-        BlenderMaterial.create = orig_BlenderMaterial_create
-        BlenderScene.create = orig_BlenderScene_create
     del bpy.types.Scene.HubsComponentsExtensionImportProperties
     bpy.utils.unregister_class(HubsImportProperties)
